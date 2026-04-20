@@ -3,5 +3,7 @@
 ################################################################################
 
 /.vs
-/src/DevOpsAgent.Demo/bin/Debug/net10.0
+/src/DevOpsAgent.Demo/bin
 /src/DevOpsAgent.Demo/obj
+/tests/DevOpsAgent.Demo.Tests/bin/Debug/net10.0
+/tests/DevOpsAgent.Demo.Tests/obj

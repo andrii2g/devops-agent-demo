@@ -1,4 +1,3 @@
-using System.Net.Http.Json;
 using System.Text;
 using System.Text.Json;
 using DevOpsAgent.Demo.Config;
@@ -133,34 +132,46 @@ public sealed class DockerToolExecutor
     {
         if (!Uri.TryCreate(args.Url, UriKind.Absolute, out var uri))
         {
-            return new(false, "Invalid absolute URL.");
+            return BuildHttpFailure("validation_error", "Invalid absolute URL.", args.Url);
         }
 
         if (uri.Host is not ("localhost" or "127.0.0.1"))
         {
-            return new(false, "Only localhost HTTP checks are allowed.");
+            return BuildHttpFailure("validation_error", "Only localhost HTTP checks are allowed.", args.Url);
         }
 
         if (uri.Port < _options.PortRangeMin || uri.Port > _options.PortRangeMax)
         {
-            return new(false, "Port is outside the allowed demo range.");
+            return BuildHttpFailure("validation_error", "Port is outside the allowed demo range.", args.Url);
         }
 
         var client = _httpClientFactory.CreateClient(nameof(DockerToolExecutor));
         client.Timeout = TimeSpan.FromSeconds(_options.HttpCheckTimeoutSeconds);
 
-        using var response = await client.GetAsync(uri);
-        var body = await response.Content.ReadAsStringAsync();
-
-        var payload = new
+        try
         {
-            status = (int)response.StatusCode,
-            response.ReasonPhrase,
-            headers = response.Headers.ToDictionary(h => h.Key, h => string.Join(",", h.Value)),
-            bodyPreview = body.Length > 800 ? body[..800] : body
-        };
+            using var response = await client.GetAsync(uri);
+            var body = await response.Content.ReadAsStringAsync();
 
-        return new(response.IsSuccessStatusCode, JsonSerializer.Serialize(payload, new JsonSerializerOptions { WriteIndented = true }));
+            var payload = new
+            {
+                url = args.Url,
+                status = (int)response.StatusCode,
+                response.ReasonPhrase,
+                headers = response.Headers.ToDictionary(h => h.Key, h => string.Join(",", h.Value)),
+                bodyPreview = body.Length > 800 ? body[..800] : body
+            };
+
+            return new(response.IsSuccessStatusCode, JsonSerializer.Serialize(payload, new JsonSerializerOptions { WriteIndented = true }));
+        }
+        catch (TaskCanceledException ex)
+        {
+            return BuildHttpFailure("timeout", ex.Message, args.Url);
+        }
+        catch (HttpRequestException ex)
+        {
+            return BuildHttpFailure("request_error", ex.Message, args.Url);
+        }
     }
 
     private static ToolExecutionResult BuildDockerResult(int exitCode, string stdout, string stderr, string operation)
@@ -174,5 +185,18 @@ public sealed class DockerToolExecutor
         };
 
         return new(exitCode == 0, JsonSerializer.Serialize(payload, new JsonSerializerOptions { WriteIndented = true }));
+    }
+
+    private static ToolExecutionResult BuildHttpFailure(string errorType, string message, string url)
+    {
+        var payload = new
+        {
+            url,
+            success = false,
+            errorType,
+            message
+        };
+
+        return new(false, JsonSerializer.Serialize(payload, new JsonSerializerOptions { WriteIndented = true }));
     }
 }

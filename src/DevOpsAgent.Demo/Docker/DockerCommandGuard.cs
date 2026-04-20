@@ -26,9 +26,12 @@ public sealed class DockerCommandGuard
         }
 
         var combined = Path.GetFullPath(Path.Combine(GetFullWorkspacePath(), relativePath));
-        var workspace = GetFullWorkspacePath();
+        var workspace = Path.TrimEndingDirectorySeparator(GetFullWorkspacePath());
+        var workspaceWithSeparator = workspace + Path.DirectorySeparatorChar;
+        var isWorkspaceRoot = string.Equals(combined, workspace, StringComparison.OrdinalIgnoreCase);
+        var isWorkspaceChild = combined.StartsWith(workspaceWithSeparator, StringComparison.OrdinalIgnoreCase);
 
-        if (!combined.StartsWith(workspace, StringComparison.OrdinalIgnoreCase))
+        if (!isWorkspaceRoot && !isWorkspaceChild)
         {
             throw new InvalidOperationException("Path escapes the workspace.");
         }

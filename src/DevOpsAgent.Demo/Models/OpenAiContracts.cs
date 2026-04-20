@@ -7,6 +7,10 @@ public sealed class ResponsesCreateRequest
     [JsonPropertyName("model")]
     public string Model { get; set; } = string.Empty;
 
+    [JsonPropertyName("previous_response_id")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? PreviousResponseId { get; set; }
+
     [JsonPropertyName("input")]
     public List<object> Input { get; set; } = [];
 

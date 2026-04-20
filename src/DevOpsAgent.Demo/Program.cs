@@ -13,6 +13,7 @@ var builder = Host.CreateApplicationBuilder(args);
 
 builder.Configuration
     .AddJsonFile("appsettings.json", optional: false)
+    .AddUserSecrets<Program>(optional: true,reloadOnChange: true)
     .AddEnvironmentVariables();
 
 var options = builder.Configuration.GetSection("Agent").Get<AgentOptions>() ?? new AgentOptions();
@@ -77,14 +78,16 @@ static async Task<string> RunAgentAsync(
     ToolRegistry toolRegistry,
     ILogger logger)
 {
-    var conversationItems = new List<object>
-    {
+    List<object> pendingInputItems =
+    [
         new
         {
             role = "user",
             content = userInput
         }
-    };
+    ];
+
+    string? previousResponseId = null;
 
     for (var round = 1; round <= options.MaxToolRounds; round++)
     {
@@ -93,9 +96,10 @@ static async Task<string> RunAgentAsync(
         var request = new ResponsesCreateRequest
         {
             Model = Environment.GetEnvironmentVariable("OPENAI_MODEL") ?? options.OpenAiModel,
+            PreviousResponseId = previousResponseId,
             Instructions = BuildInstructions(options),
             Tools = toolRegistry.GetToolDefinitions(),
-            Input = conversationItems,
+            Input = pendingInputItems,
             Store = false
         };
 
@@ -106,6 +110,14 @@ static async Task<string> RunAgentAsync(
         {
             return ExtractAssistantText(response);
         }
+
+        if (string.IsNullOrWhiteSpace(response.Id))
+        {
+            throw new InvalidOperationException("OpenAI response did not include an id required for multi-round tool calling.");
+        }
+
+        previousResponseId = response.Id;
+        pendingInputItems = [];
 
         foreach (var toolCall in toolCalls)
         {
@@ -120,10 +132,10 @@ static async Task<string> RunAgentAsync(
             }
             catch (Exception ex)
             {
-                toolResult = new ToolExecutionResult(false, $"Tool execution error: {ex.Message}");
+                toolResult = new ToolExecutionResult(false, SerializeToolError(toolName, ex));
             }
 
-            conversationItems.Add(new
+            pendingInputItems.Add(new
             {
                 type = "function_call_output",
                 call_id = toolCall.CallId,
@@ -133,6 +145,19 @@ static async Task<string> RunAgentAsync(
     }
 
     return "Stopped after reaching the maximum number of tool rounds.";
+}
+
+static string SerializeToolError(string toolName, Exception ex)
+{
+    var payload = new
+    {
+        tool = toolName,
+        success = false,
+        errorType = ex.GetType().Name,
+        message = ex.Message
+    };
+
+    return System.Text.Json.JsonSerializer.Serialize(payload);
 }
 
 static string ExtractAssistantText(ResponsesCreateResponse response)

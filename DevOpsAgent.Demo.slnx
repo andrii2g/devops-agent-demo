@@ -1,3 +1,4 @@
 <Solution>
   <Project Path="src/DevOpsAgent.Demo/DevOpsAgent.Demo.csproj" />
+  <Project Path="tests/DevOpsAgent.Demo.Tests/DevOpsAgent.Demo.Tests.csproj" />
 </Solution>
