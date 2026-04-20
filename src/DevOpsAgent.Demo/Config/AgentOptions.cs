@@ -3,6 +3,7 @@ namespace DevOpsAgent.Demo.Config;
 public sealed class AgentOptions
 {
     public string OpenAiModel { get; set; } = "gpt-5.1";
+    public string? OpenAiApiKey { get; set; }
     public string WorkspacePath { get; set; } = "./workspace";
     public string ContainerNamePrefix { get; set; } = "devops-demo-";
     public string ImageNamePrefix { get; set; } = "devops-demo-";

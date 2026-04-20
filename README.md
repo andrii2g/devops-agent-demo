@@ -11,3 +11,12 @@ The goal is to show a safe, understandable pattern for an AI-driven DevOps helpe
 - inspect running containers and logs
 
 This demo is intentionally conservative. It does **not** expose arbitrary shell execution. Instead, it exposes a few narrow tools, and each one is wrapped in guardrails.
+
+## Configuration
+
+The OpenAI API key can be configured in either place:
+
+- `Agent:OpenAiApiKey` in `src/DevOpsAgent.Demo/appsettings.json`
+- `OPENAI_API_KEY` environment variable
+
+If both are set, the value from `appsettings.json` is used.
