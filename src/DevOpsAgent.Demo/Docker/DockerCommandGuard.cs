@@ -99,6 +99,11 @@ public sealed class DockerCommandGuard
         }
     }
 
+    public string ValidateDemoImageName(string imageName)
+    {
+        return ValidateImageName(imageName);
+    }
+
     public void ValidateExecCommand(string command, IReadOnlyCollection<string>? arguments)
     {
         if (!_options.AllowedExecCommands.Contains(command, StringComparer.Ordinal))

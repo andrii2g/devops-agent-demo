@@ -76,6 +76,36 @@ public sealed class ToolRegistry
             properties = new { },
             additionalProperties = false
         }),
+        Function("docker_stop_container", "Stop a demo container.", new
+        {
+            type = "object",
+            properties = new
+            {
+                containerName = new { type = "string" }
+            },
+            required = new[] { "containerName" },
+            additionalProperties = false
+        }),
+        Function("docker_remove_container", "Remove a demo container. Use this to clean up an exited or conflicting demo container before rerunning it.", new
+        {
+            type = "object",
+            properties = new
+            {
+                containerName = new { type = "string" }
+            },
+            required = new[] { "containerName" },
+            additionalProperties = false
+        }),
+        Function("docker_remove_image", "Remove a demo image. Use this to discard a stale devops-demo image before rebuilding it from the current workspace files.", new
+        {
+            type = "object",
+            properties = new
+            {
+                imageName = new { type = "string" }
+            },
+            required = new[] { "imageName" },
+            additionalProperties = false
+        }),
         Function("docker_get_logs", "Get logs from a demo container.", new
         {
             type = "object",
@@ -114,6 +144,58 @@ public sealed class ToolRegistry
             required = new[] { "url" },
             additionalProperties = false
         }),
+        Function("docker_check_service_health", "Check whether a demo container is healthy by inspecting container state and optionally checking a localhost URL.", new
+        {
+            type = "object",
+            properties = new
+            {
+                containerName = new { type = "string" },
+                url = new
+                {
+                    anyOf = new object[]
+                    {
+                        new { type = "string" },
+                        new { type = "null" }
+                    }
+                }
+            },
+            required = new[] { "containerName", "url" },
+            additionalProperties = false
+        }),
+        Function("docker_wait_for_service", "Start checking a demo service after it is launched: poll container health and optional localhost HTTP reachability for a few attempts with delays.", new
+        {
+            type = "object",
+            properties = new
+            {
+                containerName = new { type = "string" },
+                url = new
+                {
+                    anyOf = new object[]
+                    {
+                        new { type = "string" },
+                        new { type = "null" }
+                    }
+                },
+                maxAttempts = new
+                {
+                    anyOf = new object[]
+                    {
+                        new { type = "integer" },
+                        new { type = "null" }
+                    }
+                },
+                delayMilliseconds = new
+                {
+                    anyOf = new object[]
+                    {
+                        new { type = "integer" },
+                        new { type = "null" }
+                    }
+                }
+            },
+            required = new[] { "containerName", "url", "maxAttempts", "delayMilliseconds" },
+            additionalProperties = false
+        }),
         Function("docker_exec_safe", "Run a read-only allowlisted command inside a demo container. Allowed commands are pwd, ls, cat, printenv, ps.", new
         {
             type = "object",
@@ -144,9 +226,14 @@ public sealed class ToolRegistry
             "docker_run_container" => await _executor.RunContainerAsync(Deserialize<RunContainerArgs>(argumentsJson)),
             "docker_list_containers" => await _executor.ListContainersAsync(),
             "docker_list_images" => await _executor.ListImagesAsync(),
+            "docker_stop_container" => await _executor.StopContainerAsync(Deserialize<StopContainerArgs>(argumentsJson)),
+            "docker_remove_container" => await _executor.RemoveContainerAsync(Deserialize<RemoveContainerArgs>(argumentsJson)),
+            "docker_remove_image" => await _executor.RemoveImageAsync(Deserialize<RemoveImageArgs>(argumentsJson)),
             "docker_get_logs" => await _executor.GetLogsAsync(Deserialize<LogsArgs>(argumentsJson)),
             "docker_inspect_container" => await _executor.InspectContainerAsync(Deserialize<InspectArgs>(argumentsJson)),
             "docker_http_check" => await _executor.HttpCheckAsync(Deserialize<HttpCheckArgs>(argumentsJson)),
+            "docker_check_service_health" => await _executor.CheckServiceHealthAsync(Deserialize<ServiceHealthArgs>(argumentsJson)),
+            "docker_wait_for_service" => await _executor.WaitForServiceAsync(Deserialize<WaitForServiceArgs>(argumentsJson)),
             "docker_exec_safe" => await _executor.ExecSafeAsync(Deserialize<ExecArgs>(argumentsJson)),
             _ => new ToolExecutionResult(false, $"Unknown tool: {toolName}")
         };

@@ -11,6 +11,8 @@ public sealed class AgentOptions
     public int PortRangeMax { get; set; } = 8999;
     public List<string> AllowedBaseImages { get; set; } = [];
     public List<string> AllowedExecCommands { get; set; } = [];
-    public int MaxToolRounds { get; set; } = 8;
+    public int MaxToolRounds { get; set; } = 12;
     public int HttpCheckTimeoutSeconds { get; set; } = 10;
+    public int HttpCheckRetryCount { get; set; } = 5;
+    public int HttpCheckRetryDelayMilliseconds { get; set; } = 1000;
 }

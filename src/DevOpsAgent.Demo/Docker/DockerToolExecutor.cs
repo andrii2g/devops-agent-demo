@@ -60,6 +60,27 @@ public sealed class DockerToolExecutor
             "--cap-drop", "ALL"
         };
 
+        if (LooksLikeNginxImage(args.ImageName))
+        {
+            // Nginx needs writable temp/runtime paths even when the root filesystem is read-only.
+            dockerArgs.Add("--tmpfs");
+            dockerArgs.Add("/var/cache/nginx");
+            dockerArgs.Add("--tmpfs");
+            dockerArgs.Add("/var/run");
+            dockerArgs.Add("--tmpfs");
+            dockerArgs.Add("/tmp");
+            // The stock nginx image needs a very small capability set to chown temp dirs,
+            // switch worker uid/gid, and bind to port 80 inside the container.
+            dockerArgs.Add("--cap-add");
+            dockerArgs.Add("CHOWN");
+            dockerArgs.Add("--cap-add");
+            dockerArgs.Add("SETUID");
+            dockerArgs.Add("--cap-add");
+            dockerArgs.Add("SETGID");
+            dockerArgs.Add("--cap-add");
+            dockerArgs.Add("NET_BIND_SERVICE");
+        }
+
         if (args.Environment is not null)
         {
             foreach (var pair in args.Environment)
@@ -94,6 +115,27 @@ public sealed class DockerToolExecutor
             "--format", "{{json .}}");
 
         return BuildDockerResult(exitCode, stdout, stderr, "docker images");
+    }
+
+    public async Task<ToolExecutionResult> StopContainerAsync(StopContainerArgs args)
+    {
+        var containerName = _guard.ValidateContainerName(args.ContainerName);
+        var (exitCode, stdout, stderr) = await _dockerCli.RunAsync("stop", containerName);
+        return BuildDockerResult(exitCode, stdout, stderr, "docker stop");
+    }
+
+    public async Task<ToolExecutionResult> RemoveContainerAsync(RemoveContainerArgs args)
+    {
+        var containerName = _guard.ValidateContainerName(args.ContainerName);
+        var (exitCode, stdout, stderr) = await _dockerCli.RunAsync("rm", "-f", containerName);
+        return BuildDockerResult(exitCode, stdout, stderr, "docker rm");
+    }
+
+    public async Task<ToolExecutionResult> RemoveImageAsync(RemoveImageArgs args)
+    {
+        var imageName = _guard.ValidateDemoImageName(args.ImageName);
+        var (exitCode, stdout, stderr) = await _dockerCli.RunAsync("rmi", "-f", imageName);
+        return BuildDockerResult(exitCode, stdout, stderr, "docker rmi");
     }
 
     public async Task<ToolExecutionResult> GetLogsAsync(LogsArgs args)
@@ -148,30 +190,131 @@ public sealed class DockerToolExecutor
         var client = _httpClientFactory.CreateClient(nameof(DockerToolExecutor));
         client.Timeout = TimeSpan.FromSeconds(_options.HttpCheckTimeoutSeconds);
 
+        var attempts = Math.Max(1, _options.HttpCheckRetryCount);
+
+        for (var attempt = 1; attempt <= attempts; attempt++)
+        {
+            try
+            {
+                using var response = await client.GetAsync(uri);
+                var body = await response.Content.ReadAsStringAsync();
+
+                var payload = new
+                {
+                    url = args.Url,
+                    attempt,
+                    attempts,
+                    status = (int)response.StatusCode,
+                    response.ReasonPhrase,
+                    headers = response.Headers.ToDictionary(h => h.Key, h => string.Join(",", h.Value)),
+                    bodyPreview = body.Length > 800 ? body[..800] : body
+                };
+
+                return new(response.IsSuccessStatusCode, JsonSerializer.Serialize(payload, new JsonSerializerOptions { WriteIndented = true }));
+            }
+            catch (TaskCanceledException) when (attempt < attempts)
+            {
+                await Task.Delay(_options.HttpCheckRetryDelayMilliseconds);
+            }
+            catch (HttpRequestException) when (attempt < attempts)
+            {
+                await Task.Delay(_options.HttpCheckRetryDelayMilliseconds);
+            }
+            catch (TaskCanceledException ex)
+            {
+                return BuildHttpFailure("timeout", ex.Message, args.Url, attempt, attempts);
+            }
+            catch (HttpRequestException ex)
+            {
+                return BuildHttpFailure("request_error", ex.Message, args.Url, attempt, attempts);
+            }
+        }
+
+        return BuildHttpFailure("request_error", "HTTP check exhausted all retry attempts.", args.Url, attempts, attempts);
+    }
+
+    public async Task<ToolExecutionResult> CheckServiceHealthAsync(ServiceHealthArgs args)
+    {
+        var containerName = _guard.ValidateContainerName(args.ContainerName);
+        var (inspectExitCode, inspectStdout, inspectStderr) = await _dockerCli.RunAsync(
+            "inspect",
+            "--format",
+            "{{json .State}}",
+            containerName);
+
+        if (inspectExitCode != 0)
+        {
+            return BuildDockerResult(inspectExitCode, inspectStdout, inspectStderr, "docker inspect");
+        }
+
+        object? containerState;
         try
         {
-            using var response = await client.GetAsync(uri);
-            var body = await response.Content.ReadAsStringAsync();
+            containerState = JsonSerializer.Deserialize<JsonElement>(inspectStdout.Trim());
+        }
+        catch (JsonException)
+        {
+            containerState = inspectStdout.Trim();
+        }
 
-            var payload = new
+        ToolExecutionResult? httpCheckResult = null;
+        if (!string.IsNullOrWhiteSpace(args.Url))
+        {
+            httpCheckResult = await HttpCheckAsync(new HttpCheckArgs(args.Url));
+        }
+
+        var payload = new
+        {
+            operation = "docker_check_service_health",
+            containerName,
+            containerState,
+            httpCheck = httpCheckResult is null ? null : DeserializeToolOutput(httpCheckResult.Output),
+            healthy = InferHealthy(containerState, httpCheckResult)
+        };
+
+        return new(InferHealthy(containerState, httpCheckResult), JsonSerializer.Serialize(payload, new JsonSerializerOptions { WriteIndented = true }));
+    }
+
+    public async Task<ToolExecutionResult> WaitForServiceAsync(WaitForServiceArgs args)
+    {
+        var containerName = _guard.ValidateContainerName(args.ContainerName);
+        var maxAttempts = Math.Clamp(args.MaxAttempts ?? 3, 1, 10);
+        var delayMilliseconds = Math.Clamp(args.DelayMilliseconds ?? 1000, 200, 10000);
+        var attempts = new List<object>();
+        ToolExecutionResult? lastResult = null;
+
+        for (var attempt = 1; attempt <= maxAttempts; attempt++)
+        {
+            lastResult = await CheckServiceHealthAsync(new ServiceHealthArgs(containerName, args.Url));
+            attempts.Add(new
             {
-                url = args.Url,
-                status = (int)response.StatusCode,
-                response.ReasonPhrase,
-                headers = response.Headers.ToDictionary(h => h.Key, h => string.Join(",", h.Value)),
-                bodyPreview = body.Length > 800 ? body[..800] : body
-            };
+                attempt,
+                result = DeserializeToolOutput(lastResult.Output)
+            });
 
-            return new(response.IsSuccessStatusCode, JsonSerializer.Serialize(payload, new JsonSerializerOptions { WriteIndented = true }));
+            if (lastResult.Success)
+            {
+                break;
+            }
+
+            if (attempt < maxAttempts)
+            {
+                await Task.Delay(delayMilliseconds);
+            }
         }
-        catch (TaskCanceledException ex)
+
+        var payload = new
         {
-            return BuildHttpFailure("timeout", ex.Message, args.Url);
-        }
-        catch (HttpRequestException ex)
-        {
-            return BuildHttpFailure("request_error", ex.Message, args.Url);
-        }
+            operation = "docker_wait_for_service",
+            containerName,
+            url = args.Url,
+            maxAttempts,
+            delayMilliseconds,
+            healthy = lastResult?.Success ?? false,
+            attempts
+        };
+
+        return new(lastResult?.Success ?? false, JsonSerializer.Serialize(payload, new JsonSerializerOptions { WriteIndented = true }));
     }
 
     private static ToolExecutionResult BuildDockerResult(int exitCode, string stdout, string stderr, string operation)
@@ -187,14 +330,59 @@ public sealed class DockerToolExecutor
         return new(exitCode == 0, JsonSerializer.Serialize(payload, new JsonSerializerOptions { WriteIndented = true }));
     }
 
-    private static ToolExecutionResult BuildHttpFailure(string errorType, string message, string url)
+    private static bool LooksLikeNginxImage(string imageName)
+    {
+        return imageName.Contains("nginx", StringComparison.OrdinalIgnoreCase);
+    }
+
+    private static object? DeserializeToolOutput(string output)
+    {
+        try
+        {
+            return JsonSerializer.Deserialize<JsonElement>(output);
+        }
+        catch (JsonException)
+        {
+            return output;
+        }
+    }
+
+    private static bool InferHealthy(object? containerState, ToolExecutionResult? httpCheckResult)
+    {
+        var running = false;
+        var healthStatus = string.Empty;
+
+        if (containerState is JsonElement stateElement && stateElement.ValueKind == JsonValueKind.Object)
+        {
+            if (stateElement.TryGetProperty("Running", out var runningElement) &&
+                (runningElement.ValueKind == JsonValueKind.True || runningElement.ValueKind == JsonValueKind.False))
+            {
+                running = runningElement.GetBoolean();
+            }
+
+            if (stateElement.TryGetProperty("Health", out var healthElement) &&
+                healthElement.ValueKind == JsonValueKind.Object &&
+                healthElement.TryGetProperty("Status", out var statusElement) &&
+                statusElement.ValueKind == JsonValueKind.String)
+            {
+                healthStatus = statusElement.GetString() ?? string.Empty;
+            }
+        }
+
+        var containerHealthy = running && (string.IsNullOrWhiteSpace(healthStatus) || string.Equals(healthStatus, "healthy", StringComparison.OrdinalIgnoreCase));
+        return httpCheckResult is null ? containerHealthy : containerHealthy && httpCheckResult.Success;
+    }
+
+    private static ToolExecutionResult BuildHttpFailure(string errorType, string message, string url, int? attempt = null, int? attempts = null)
     {
         var payload = new
         {
             url,
             success = false,
             errorType,
-            message
+            message,
+            attempt,
+            attempts
         };
 
         return new(false, JsonSerializer.Serialize(payload, new JsonSerializerOptions { WriteIndented = true }));

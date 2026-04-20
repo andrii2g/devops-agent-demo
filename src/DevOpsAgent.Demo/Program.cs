@@ -98,6 +98,14 @@ static async Task<string?> TryExecuteDirectToolAsync(string userInput, ToolRegis
         return result.Output;
     }
 
+    if (normalized.Contains("healthy") || (normalized.Contains("health") && normalized.Contains("service")))
+    {
+        const string defaultContainerName = "devops-demo-nginx-minimal";
+        const string defaultUrl = "http://localhost:8088/";
+        var result = await toolRegistry.ExecuteAsync("docker_check_service_health", $"{{\"containerName\":\"{defaultContainerName}\",\"url\":\"{defaultUrl}\"}}");
+        return result.Output;
+    }
+
     return null;
 }
 
@@ -231,15 +239,18 @@ Hard rules:
 - Any image you build must start with '{options.ImageNamePrefix}'.
 - Any container you run must start with '{options.ContainerNamePrefix}'.
 - Only use localhost ports in the range {options.PortRangeMin}-{options.PortRangeMax}.
-- When verifying a web app, use docker_http_check.
-- When asked to inspect a running container, prefer docker_get_logs, docker_inspect_container, and docker_exec_safe.
+- After starting a web container, prefer docker_wait_for_service to poll health a few times before declaring startup failure.
+- For nginx demos, keep the Dockerfile minimal. Do not switch to USER nginx and do not add chown-based runtime fixes in the image; rely on the container runtime policy instead.
+- If a rerun fails because a demo container with the same name already exists or is exited, use docker_stop_container or docker_remove_container before retrying.
+- If a rebuilt image appears stale or logs show behavior from an older Dockerfile, use docker_remove_image and rebuild from the current workspace files before rerunning the container.
+- When asked to inspect a running container, prefer docker_get_logs, docker_inspect_container, docker_check_service_health, and docker_exec_safe.
 - If the user asks for something unsafe or outside the tool policy, refuse briefly and explain the restriction.
 
 Recommended workflow for a simple web demo:
 1. Write Dockerfile and app files into the workspace.
 2. Build image.
 3. Run container.
-4. HTTP check localhost.
+4. Wait for service health and HTTP readiness.
 5. Show logs.
 
 Keep your final answer short and operational.

@@ -48,3 +48,19 @@ Show the last 50 log lines from the demo container.
 ```text
 Run ls inside the demo container.
 ```
+
+```text
+Stop the demo container.
+```
+
+```text
+Remove the demo container.
+```
+
+```text
+Start the demo container and wait for the service status up to 3 times.
+```
+
+```text
+Remove the demo image and rebuild it from the workspace.
+```
