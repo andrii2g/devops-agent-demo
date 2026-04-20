@@ -20,3 +20,31 @@ The OpenAI API key can be configured in either place:
 - `OPENAI_API_KEY` environment variable
 
 If both are set, the value from `appsettings.json` is used.
+
+## Testing Prompts
+
+Use these short prompts in the console app to verify the demo:
+
+```text
+Create a minimal nginx container demo in the workspace, build it, run it on port 8088, verify it works, and show me the logs.
+```
+
+```text
+List the demo containers.
+```
+
+```text
+List the demo images.
+```
+
+```text
+Inspect the running demo container.
+```
+
+```text
+Show the last 50 log lines from the demo container.
+```
+
+```text
+Run ls inside the demo container.
+```

@@ -17,11 +17,16 @@ public sealed class ResponsesCreateRequest
     [JsonPropertyName("tools")]
     public List<object> Tools { get; set; } = [];
 
+    [JsonPropertyName("tool_choice")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public object? ToolChoice { get; set; }
+
     [JsonPropertyName("instructions")]
     public string Instructions { get; set; } = string.Empty;
 
     [JsonPropertyName("store")]
-    public bool Store { get; set; } = false;
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public bool? Store { get; set; }
 }
 
 public sealed class ResponsesCreateResponse

@@ -52,9 +52,16 @@ public sealed class ToolRegistry
                 containerName = new { type = "string" },
                 hostPort = new { type = "integer" },
                 containerPort = new { type = "integer" },
-                environment = new { type = "object", additionalProperties = new { type = "string" } }
+                environment = new
+                {
+                    anyOf = new object[]
+                    {
+                        new { type = "object", additionalProperties = new { type = "string" } },
+                        new { type = "null" }
+                    }
+                }
             },
-            required = new[] { "imageName", "containerName", "hostPort", "containerPort" },
+            required = new[] { "imageName", "containerName", "hostPort", "containerPort", "environment" },
             additionalProperties = false
         }),
         Function("docker_list_containers", "List demo containers only.", new
@@ -75,9 +82,16 @@ public sealed class ToolRegistry
             properties = new
             {
                 containerName = new { type = "string" },
-                tail = new { type = "integer" }
+                tail = new
+                {
+                    anyOf = new object[]
+                    {
+                        new { type = "integer" },
+                        new { type = "null" }
+                    }
+                }
             },
-            required = new[] { "containerName" },
+            required = new[] { "containerName", "tail" },
             additionalProperties = false
         }),
         Function("docker_inspect_container", "Inspect a demo container.", new
@@ -107,9 +121,16 @@ public sealed class ToolRegistry
             {
                 containerName = new { type = "string" },
                 command = new { type = "string" },
-                arguments = new { type = "array", items = new { type = "string" } }
+                arguments = new
+                {
+                    anyOf = new object[]
+                    {
+                        new { type = "array", items = new { type = "string" } },
+                        new { type = "null" }
+                    }
+                }
             },
-            required = new[] { "containerName", "command" },
+            required = new[] { "containerName", "command", "arguments" },
             additionalProperties = false
         })
     ];

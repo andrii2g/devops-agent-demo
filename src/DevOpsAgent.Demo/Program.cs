@@ -10,10 +10,12 @@ using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging;
 
 var builder = Host.CreateApplicationBuilder(args);
+var appBasePath = AppContext.BaseDirectory;
 
 builder.Configuration
+    .SetBasePath(appBasePath)
     .AddJsonFile("appsettings.json", optional: false)
-    .AddUserSecrets<Program>(optional: true,reloadOnChange: true)
+    .AddUserSecrets<Program>(optional: true, reloadOnChange: true)
     .AddEnvironmentVariables();
 
 var options = builder.Configuration.GetSection("Agent").Get<AgentOptions>() ?? new AgentOptions();
@@ -57,6 +59,15 @@ while (true)
 
     try
     {
+        var directToolResult = await TryExecuteDirectToolAsync(userInput, toolRegistry);
+        if (directToolResult is not null)
+        {
+            Console.WriteLine();
+            Console.WriteLine(directToolResult);
+            Console.WriteLine();
+            continue;
+        }
+
         var result = await RunAgentAsync(userInput, options, responsesClient, toolRegistry, logger);
         Console.WriteLine();
         Console.WriteLine(result);
@@ -69,6 +80,25 @@ while (true)
         Console.WriteLine($"ERROR: {ex.Message}");
         Console.WriteLine();
     }
+}
+
+static async Task<string?> TryExecuteDirectToolAsync(string userInput, ToolRegistry toolRegistry)
+{
+    var normalized = userInput.Trim().ToLowerInvariant();
+
+    if (normalized.Contains("list") && normalized.Contains("container"))
+    {
+        var result = await toolRegistry.ExecuteAsync("docker_list_containers", "{}");
+        return result.Output;
+    }
+
+    if (normalized.Contains("list") && normalized.Contains("image"))
+    {
+        var result = await toolRegistry.ExecuteAsync("docker_list_images", "{}");
+        return result.Output;
+    }
+
+    return null;
 }
 
 static async Task<string> RunAgentAsync(
@@ -99,8 +129,8 @@ static async Task<string> RunAgentAsync(
             PreviousResponseId = previousResponseId,
             Instructions = BuildInstructions(options),
             Tools = toolRegistry.GetToolDefinitions(),
-            Input = pendingInputItems,
-            Store = false
+            ToolChoice = previousResponseId is null ? "required" : "auto",
+            Input = pendingInputItems
         };
 
         var response = await responsesClient.CreateResponseAsync(request);
@@ -195,6 +225,7 @@ Your job is to help the user with safe Docker demo tasks only.
 Hard rules:
 - Never ask for or attempt arbitrary shell access.
 - Use only the provided tools.
+- If the request can be satisfied by an available tool, call the tool instead of describing what a user should run manually.
 - Prefer the smallest number of steps.
 - Operate only in the demo namespace.
 - Any image you build must start with '{options.ImageNamePrefix}'.
